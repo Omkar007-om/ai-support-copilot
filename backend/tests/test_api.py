@@ -1,0 +1,239 @@
+"""Integration tests for Phase 3 Database & Ticket API using in-memory SQLite."""
+
+from typing import Generator
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.api.deps import get_classifier, get_db
+from app.core.config import settings
+from app.db.models import Base
+from app.main import app
+
+# In-memory SQLite engine with StaticPool for fast, isolated testing
+engine_test = create_engine(
+    "sqlite:///:memory:",
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
+)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine_test)
+
+
+@pytest.fixture(autouse=True)
+def setup_test_db():
+    """Create fresh database tables before each test and drop them afterward."""
+    Base.metadata.create_all(bind=engine_test)
+    yield
+    Base.metadata.drop_all(bind=engine_test)
+
+
+def override_get_db() -> Generator[Session, None, None]:
+    """Dependency override providing the isolated in-memory test database session."""
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+app.dependency_overrides[get_db] = override_get_db
+
+
+@pytest.fixture
+def client():
+    """FastAPI TestClient fixture."""
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_health_check_endpoint(client):
+    """Verify health endpoint returns 200 OK and model status."""
+    response = client.get("/api/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert "environment" in data
+    assert "model_loaded" in data
+
+
+def test_create_ticket_with_prediction(client):
+    """Verify successful ticket creation with automatic model classification."""
+    payload = {
+        "title": "PostgreSQL replication lag warning",
+        "description": "The secondary read replica is lagging 30 minutes behind primary during peak hours.",
+        "error_message": "Postgres replication status: walsender process terminated abruptly",
+    }
+    response = client.post("/api/tickets", json=payload)
+    assert response.status_code == 201
+
+    data = response.json()
+    assert data["id"] is not None
+    assert data["title"] == payload["title"]
+    assert data["description"] == payload["description"]
+    assert data["status"] in ("new", "classified")
+
+    if data["prediction"]:
+        pred = data["prediction"]
+        assert pred["category"] == "Database"
+        assert 0.0 <= pred["confidence"] <= 1.0
+        assert len(pred["top3"]) == 3
+        assert pred["is_guess"] is True
+
+
+def test_create_ticket_validation_failures(client):
+    """Verify Pydantic validation rejects too short/long fields with 422."""
+    # Title too short (< 3 characters)
+    resp = client.post("/api/tickets", json={"title": "DB", "description": "Valid description with over 10 chars."})
+    assert resp.status_code == 422
+
+    # Description too short (< 10 characters)
+    resp = client.post("/api/tickets", json={"title": "Valid Title", "description": "Too short"})
+    assert resp.status_code == 422
+
+    # Error message too long (> 2000 characters)
+    resp = client.post(
+        "/api/tickets",
+        json={
+            "title": "Valid Title",
+            "description": "Valid description with over 10 characters.",
+            "error_message": "E" * 2005,
+        },
+    )
+    assert resp.status_code == 422
+
+
+def test_resilience_when_classifier_fails(client):
+    """Verify that a classifier failure does NOT discard the ticket (status stays 'new')."""
+    class BrokenClassifier:
+        def predict(self, *args, **kwargs):
+            raise RuntimeError("Simulated inference crash")
+
+    app.dependency_overrides[get_classifier] = lambda: BrokenClassifier()
+
+    try:
+        payload = {
+            "title": "Network routing flapping on switch",
+            "description": "VLAN 20 routing flapping continuously every 60 seconds on access switch.",
+        }
+        response = client.post("/api/tickets", json=payload)
+        assert response.status_code == 201
+        data = response.json()
+        assert data["id"] is not None
+        # Must retain ticket and remain in 'new' status without crashing
+        assert data["status"] == "new"
+        assert data["prediction"] is None
+
+        # Verify ticket was actually persisted in DB
+        get_resp = client.get(f"/api/tickets/{data['id']}")
+        assert get_resp.status_code == 200
+        assert get_resp.json()["status"] == "new"
+    finally:
+        # Reset dependency override
+        app.dependency_overrides.pop(get_classifier, None)
+
+
+def test_list_and_search_tickets(client):
+    """Verify ticket listing, text search (q), category filtering, and pagination."""
+    # Insert ticket 1: Database
+    client.post(
+        "/api/tickets",
+        json={
+            "title": "MySQL query execution lock",
+            "description": "Deadlock encountered on transaction commit in users table.",
+            "error_message": "ERROR 1205 (HY000): Lock wait timeout exceeded",
+        },
+    )
+
+    # Insert ticket 2: Network
+    client.post(
+        "/api/tickets",
+        json={
+            "title": "Wi-Fi access point disconnection",
+            "description": "Clients in room 402 cannot reach the default gateway on VLAN 10.",
+            "error_message": "curl: (28) Connection timed out",
+        },
+    )
+
+    # List all
+    list_all = client.get("/api/tickets")
+    assert list_all.status_code == 200
+    assert list_all.json()["total"] == 2
+
+    # Search with q="MySQL"
+    search_q = client.get("/api/tickets?q=MySQL")
+    assert search_q.status_code == 200
+    assert search_q.json()["total"] == 1
+    assert "MySQL" in search_q.json()["items"][0]["title"]
+
+    # Filter by category="Network"
+    filter_cat = client.get("/api/tickets?category=Network")
+    assert filter_cat.status_code == 200
+    assert filter_cat.json()["total"] == 1
+    assert filter_cat.json()["items"][0]["prediction"]["category"] == "Network"
+
+    # Pagination test
+    page_resp = client.get("/api/tickets?limit=1&offset=0")
+    assert page_resp.status_code == 200
+    assert len(page_resp.json()["items"]) == 1
+    assert page_resp.json()["total"] == 2
+
+
+def test_get_ticket_by_id_and_404(client):
+    """Verify retrieving a ticket by ID and handling non-existent ID with 404."""
+    # Non-existent ID returns 404
+    missing_resp = client.get("/api/tickets/99999")
+    assert missing_resp.status_code == 404
+
+    # Create and retrieve
+    created = client.post(
+        "/api/tickets",
+        json={
+            "title": "Duo MFA push notifications delayed",
+            "description": "User mobile devices receive push notifications after 5 minute delay.",
+            "error_message": "DuoSecurity.DuoException: 40002 Request timed out",
+        },
+    ).json()
+
+    fetched = client.get(f"/api/tickets/{created['id']}")
+    assert fetched.status_code == 200
+    assert fetched.json()["id"] == created["id"]
+    assert fetched.json()["title"] == created["title"]
+
+
+def test_auth_gate_x_api_key(client):
+    """Verify that X-API-Key is enforced when settings.API_KEY is configured."""
+    original_key = settings.API_KEY
+    try:
+        # Enable API key
+        settings.API_KEY = "demo-super-secret-key"
+
+        payload = {
+            "title": "Memory leak on worker node",
+            "description": "Node 04 memory usage grew continuously until killed by OOM daemon.",
+        }
+
+        # 1. Missing header -> 401 Unauthorized
+        resp_missing = client.post("/api/tickets", json=payload)
+        assert resp_missing.status_code == 401
+
+        # 2. Invalid header -> 401 Unauthorized
+        resp_invalid = client.post(
+            "/api/tickets",
+            json=payload,
+            headers={"X-API-Key": "wrong-key"},
+        )
+        assert resp_invalid.status_code == 401
+
+        # 3. Valid header -> 201 Created
+        resp_valid = client.post(
+            "/api/tickets",
+            json=payload,
+            headers={"X-API-Key": "demo-super-secret-key"},
+        )
+        assert resp_valid.status_code == 201
+
+    finally:
+        # Restore original key state
+        settings.API_KEY = original_key
