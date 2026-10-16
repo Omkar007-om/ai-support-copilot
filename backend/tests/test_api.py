@@ -229,3 +229,46 @@ def test_kb_upload_list_and_search(client):
     assert results[0]["source_id"] == "KB-0001#1"
     assert "server logs" in results[0]["excerpt"].lower()
 
+
+def test_get_stats_endpoint(client):
+    """Verify /api/stats returns counts, awaiting review count, and category distribution."""
+    # Create a ticket first
+    payload = {
+        "title": "Database connection refused error",
+        "description": "PostgreSQL server refused connection on port 5432 after network firewall restart.",
+        "error_message": "psycopg2.OperationalError: could not connect to server: Connection refused",
+    }
+    create_resp = client.post("/api/tickets", json=payload)
+    assert create_resp.status_code == 201
+
+    stats_resp = client.get("/api/stats")
+    assert stats_resp.status_code == 200
+    stats = stats_resp.json()
+    assert stats["total_tickets"] >= 1
+    assert "awaiting_review" in stats
+    assert isinstance(stats["category_distribution"], list)
+    assert len(stats["category_distribution"]) >= 6
+
+    # Verify category counts map structure
+    cats = {item["category"]: item["count"] for item in stats["category_distribution"]}
+    assert "Database" in cats
+    assert cats["Database"] >= 1
+
+
+def test_get_model_endpoint(client):
+    """Verify /api/model returns active model metadata and evaluation metrics."""
+    resp = client.get("/api/model")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] in ("loaded", "not_loaded")
+    assert "version" in data
+
+    if data["status"] == "loaded":
+        assert data["metadata"] is not None
+        assert data["metrics"] is not None
+        assert "active_algorithm" in data["metadata"]
+        assert "active_model" in data["metrics"]
+        assert data["metrics"]["active_model"]["accuracy"] > 0.8
+        assert "SYNTHETIC data" in data["metrics"]["disclaimer"]
+
+

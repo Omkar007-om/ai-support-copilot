@@ -178,3 +178,29 @@ class SearchResultResponse(BaseModel):
     source_id: str
     excerpt: str
     score: float
+
+
+class CategoryCount(BaseModel):
+    """Real ticket count per category from the database."""
+
+    category: str
+    count: int
+
+
+class StatsResponse(BaseModel):
+    """Operational statistics for the overview dashboard."""
+
+    total_tickets: int
+    awaiting_review: int
+    active_model_version: Optional[str] = None
+    category_distribution: List[CategoryCount] = Field(default_factory=list)
+
+
+class ModelDetailsResponse(BaseModel):
+    """Active model metadata and test set evaluation metrics."""
+
+    status: str
+    version: Optional[str] = None
+    metadata: Optional[Dict[str, Any]] = None
+    metrics: Optional[Dict[str, Any]] = None
+

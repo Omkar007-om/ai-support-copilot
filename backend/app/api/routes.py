@@ -1,15 +1,19 @@
-"""API route definitions for health checks, ticket management, KB, and grounded suggestions."""
-
+import json
+import os
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_classifier, get_db, get_embedder, get_llm_client, verify_api_key
 from app.api.schemas import (
+    CategoryCount,
     DocumentResponse,
+    ModelDetailsResponse,
     PredictionResponse,
     SearchResultResponse,
     SourceResponse,
+    StatsResponse,
     SuggestionResponse,
     SuggestionReviewRequest,
     TicketCreate,
@@ -17,7 +21,7 @@ from app.api.schemas import (
     TicketResponse,
 )
 from app.core.config import settings
-from app.db.models import Document, Ticket
+from app.db.models import Document, Prediction, Suggestion, Ticket
 from app.llm.providers import OpenAICompatibleClient
 from app.ml.inference import TicketClassifier
 from app.retrieval.embedder import BaseEmbedder, EmbeddingUnavailable
@@ -320,3 +324,100 @@ def search_kb_endpoint(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Embedding service currently unavailable: {exc}",
         )
+
+
+# ------------------------------------------------------------------------------
+# Dashboard Statistics & Model Information (Phase 6)
+# ------------------------------------------------------------------------------
+
+@router.get(
+    "/stats",
+    response_model=StatsResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def get_stats_endpoint(
+    db: Session = Depends(get_db),
+    classifier: Optional[TicketClassifier] = Depends(get_classifier),
+):
+    """Retrieve operational statistics: counts, awaiting review count, and category distribution."""
+    total_tickets = db.query(Ticket).count()
+    awaiting_review = db.query(Suggestion).filter(Suggestion.status == "pending").count()
+    active_model_version = classifier.version if classifier else None
+
+    # Standard 6 synthetic categories
+    standard_categories = [
+        "Access and Authentication",
+        "Application Errors",
+        "Database",
+        "Network",
+        "Performance Issues",
+        "Server and Infrastructure",
+    ]
+    counts_map = {cat: 0 for cat in standard_categories}
+
+    # Query real ticket prediction distribution
+    results = (
+        db.query(Prediction.category, func.count(Prediction.ticket_id))
+        .group_by(Prediction.category)
+        .all()
+    )
+    for cat, count in results:
+        if cat:
+            counts_map[cat] = count
+
+    category_distribution = [
+        CategoryCount(category=cat, count=cnt)
+        for cat, cnt in counts_map.items()
+    ]
+
+    return StatsResponse(
+        total_tickets=total_tickets,
+        awaiting_review=awaiting_review,
+        active_model_version=active_model_version,
+        category_distribution=category_distribution,
+    )
+
+
+@router.get(
+    "/model",
+    response_model=ModelDetailsResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def get_model_endpoint(
+    classifier: Optional[TicketClassifier] = Depends(get_classifier),
+):
+    """Read metadata.json and metrics.json from models/active directory."""
+    backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    active_dir = os.path.join(backend_dir, "models", "active")
+    metadata_path = os.path.join(active_dir, "metadata.json")
+    metrics_path = os.path.join(active_dir, "metrics.json")
+
+    metadata = None
+    metrics = None
+
+    if os.path.exists(metadata_path):
+        try:
+            with open(metadata_path, "r", encoding="utf-8") as f:
+                metadata = json.load(f)
+        except Exception:
+            metadata = None
+
+    if os.path.exists(metrics_path):
+        try:
+            with open(metrics_path, "r", encoding="utf-8") as f:
+                metrics = json.load(f)
+        except Exception:
+            metrics = None
+
+    status_str = "loaded" if (classifier and metadata) else "not_loaded"
+    version_str = classifier.version if classifier else (metadata.get("version") if metadata else None)
+
+    return ModelDetailsResponse(
+        status=status_str,
+        version=version_str,
+        metadata=metadata,
+        metrics=metrics,
+    )
+
