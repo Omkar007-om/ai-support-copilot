@@ -1,21 +1,24 @@
-"""API route definitions for health checks, ticket management, and knowledge base retrieval."""
+"""API route definitions for health checks, ticket management, KB, and grounded suggestions."""
 
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_classifier, get_db, get_embedder, verify_api_key
+from app.api.deps import get_classifier, get_db, get_embedder, get_llm_client, verify_api_key
 from app.api.schemas import (
     DocumentResponse,
     PredictionResponse,
     SearchResultResponse,
     SourceResponse,
+    SuggestionResponse,
+    SuggestionReviewRequest,
     TicketCreate,
     TicketListResponse,
     TicketResponse,
 )
 from app.core.config import settings
 from app.db.models import Document, Ticket
+from app.llm.providers import OpenAICompatibleClient
 from app.ml.inference import TicketClassifier
 from app.retrieval.embedder import BaseEmbedder, EmbeddingUnavailable
 from app.retrieval.ingest import (
@@ -24,13 +27,13 @@ from app.retrieval.ingest import (
     ingest_document,
 )
 from app.retrieval.search import search_kb
-from app.services import ticket_service
+from app.services import suggestion_service, ticket_service
 
 router = APIRouter(prefix="/api", tags=["copilot"])
 
 
 def format_ticket_response(ticket: Ticket) -> TicketResponse:
-    """Format ORM Ticket model into TicketResponse with joined prediction and sources."""
+    """Format ORM Ticket model into TicketResponse with joined prediction, sources, and suggestion."""
     sources: List[SourceResponse] = []
     if ticket.sources:
         for s in ticket.sources:
@@ -44,6 +47,14 @@ def format_ticket_response(ticket: Ticket) -> TicketResponse:
                 )
             )
 
+    latest_suggestion = None
+    if ticket.suggestions:
+        # Find latest active suggestion that is not superseded
+        for sug in ticket.suggestions:
+            if sug.status != "superseded":
+                latest_suggestion = SuggestionResponse.model_validate(sug)
+                break
+
     return TicketResponse(
         id=ticket.id,
         title=ticket.title,
@@ -53,6 +64,7 @@ def format_ticket_response(ticket: Ticket) -> TicketResponse:
         created_at=ticket.created_at,
         prediction=PredictionResponse.model_validate(ticket.prediction) if ticket.prediction else None,
         sources=sources,
+        suggestion=latest_suggestion,
     )
 
 
@@ -101,7 +113,6 @@ def create_ticket_endpoint(
         classifier=classifier,
         embedder=embedder,
     )
-    # Refresh ticket to ensure all relationships are loaded
     refreshed = ticket_service.get_ticket(db=db, ticket_id=ticket.id)
     return format_ticket_response(refreshed or ticket)
 
@@ -154,6 +165,74 @@ def get_ticket_endpoint(
             detail=f"Ticket with id {ticket_id} not found.",
         )
     return format_ticket_response(ticket)
+
+
+# ------------------------------------------------------------------------------
+# Grounded Suggestions & Human-in-the-Loop Review
+# ------------------------------------------------------------------------------
+
+@router.post(
+    "/tickets/{ticket_id}/suggestion",
+    response_model=SuggestionResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_api_key)],
+)
+def generate_suggestion_endpoint(
+    ticket_id: int,
+    db: Session = Depends(get_db),
+    llm_client: Optional[OpenAICompatibleClient] = Depends(get_llm_client),
+):
+    """Generate or regenerate an AI suggestion for a ticket.
+
+    Returns 409 Conflict if the suggestion was already approved or edited by a human.
+    """
+    try:
+        suggestion = suggestion_service.generate_ticket_suggestion(
+            db=db,
+            ticket_id=ticket_id,
+            client=llm_client,
+        )
+        return suggestion
+    except ValueError as exc:
+        msg = str(exc)
+        if "already has a decided suggestion" in msg:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+
+
+@router.post(
+    "/tickets/{ticket_id}/suggestion/review",
+    response_model=SuggestionResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def review_suggestion_endpoint(
+    ticket_id: int,
+    review_in: SuggestionReviewRequest,
+    db: Session = Depends(get_db),
+):
+    """Apply a human review decision (approve, edit, reject) to a pending suggestion.
+
+    Returns 409 Conflict if already decided.
+    """
+    try:
+        suggestion = suggestion_service.review_suggestion(
+            db=db,
+            ticket_id=ticket_id,
+            action=review_in.action,
+            edited_response=review_in.edited_response,
+            reviewer_note=review_in.reviewer_note,
+        )
+        return suggestion
+    except ValueError as exc:
+        msg = str(exc)
+        if "already decided" in msg:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=msg)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=msg)
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
 
 
 # ------------------------------------------------------------------------------

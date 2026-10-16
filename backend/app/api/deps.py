@@ -1,16 +1,19 @@
-"""FastAPI route dependencies for database access, authentication, ML inference, and embeddings."""
+"""FastAPI route dependencies for database access, authentication, ML inference, embeddings, and LLM client."""
 
 import os
 from typing import Optional
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import verify_api_key
 from app.db.session import get_db
+from app.llm.providers import OpenAICompatibleClient
 from app.ml.inference import TicketClassifier
 from app.retrieval.embedder import BaseEmbedder, SentenceTransformerEmbedder
 
 _classifier_instance: Optional[TicketClassifier] = None
 _embedder_instance: Optional[BaseEmbedder] = None
+_llm_client_instance: Optional[OpenAICompatibleClient] = None
 
 
 def get_classifier() -> Optional[TicketClassifier]:
@@ -37,3 +40,17 @@ def get_embedder() -> BaseEmbedder:
     if _embedder_instance is None:
         _embedder_instance = SentenceTransformerEmbedder()
     return _embedder_instance
+
+
+def get_llm_client() -> Optional[OpenAICompatibleClient]:
+    """Dependency that provides the configured OpenAI-compatible LLM client.
+
+    Returns None if LLM_PROVIDER is 'none' or unconfigured.
+    """
+    global _llm_client_instance
+    if settings.LLM_PROVIDER == "none":
+        return None
+
+    if _llm_client_instance is None:
+        _llm_client_instance = OpenAICompatibleClient()
+    return _llm_client_instance

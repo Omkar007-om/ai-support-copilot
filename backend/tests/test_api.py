@@ -1,53 +1,9 @@
-"""Integration tests for Phase 3 Database & Ticket API using in-memory SQLite."""
+"""Integration tests for Database & Ticket API using in-memory SQLite fixtures."""
 
-from typing import Generator
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
-
-from app.api.deps import get_classifier, get_db, get_embedder
+from app.api.deps import get_classifier
 from app.core.config import settings
-from app.db.models import Base
 from app.main import app
-from app.retrieval.embedder import HashingEmbedder
-
-# In-memory SQLite engine with StaticPool for fast, isolated testing
-engine_test = create_engine(
-    "sqlite:///:memory:",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine_test)
-
-
-@pytest.fixture(autouse=True)
-def setup_test_db():
-    """Create fresh database tables before each test and drop them afterward."""
-    Base.metadata.create_all(bind=engine_test)
-    yield
-    Base.metadata.drop_all(bind=engine_test)
-
-
-def override_get_db() -> Generator[Session, None, None]:
-    """Dependency override providing the isolated in-memory test database session."""
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-app.dependency_overrides[get_db] = override_get_db
-app.dependency_overrides[get_embedder] = lambda: HashingEmbedder()
-
-
-@pytest.fixture
-def client():
-    """FastAPI TestClient fixture."""
-    with TestClient(app) as test_client:
-        yield test_client
 
 
 def test_health_check_endpoint(client):

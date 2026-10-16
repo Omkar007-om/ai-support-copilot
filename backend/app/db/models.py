@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM models for tickets, model predictions, documents, chunks, and citations."""
+"""SQLAlchemy ORM models for tickets, model predictions, documents, chunks, citations, and suggestions."""
 
 from datetime import datetime, timezone
 from sqlalchemy import (
@@ -54,6 +54,14 @@ class Ticket(Base):
         back_populates="ticket",
         cascade="all, delete-orphan",
         order_by="TicketSource.rank",
+    )
+
+    # Relationship to grounded copilot suggestions
+    suggestions = relationship(
+        "Suggestion",
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="Suggestion.id.desc()",
     )
 
 
@@ -151,3 +159,33 @@ class TicketSource(Base):
 
     ticket = relationship("Ticket", back_populates="sources")
     chunk = relationship("Chunk")
+
+
+class Suggestion(Base):
+    """Grounded AI resolution suggestion record subject to mandatory human review.
+
+    HUMAN-IN-THE-LOOP SAFETY NOTE:
+    Every suggestion is created in 'pending' status. AI suggestions are never
+    executed automatically. Human decision (approve, edit, or reject) is mandatory.
+    """
+
+    __tablename__ = "suggestions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(
+        Integer,
+        ForeignKey("tickets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    mode = Column(String(50), nullable=False)  # "llm", "offline", "insufficient_evidence"
+    status = Column(String(50), nullable=False, default="pending", index=True)  # "pending", "approved", "edited", "rejected", "superseded"
+    content = Column(JSON, nullable=False)  # summary, category_explanation, steps, suggested_response, evidence_sufficient
+    edited_response = Column(Text, nullable=True)
+    reviewer_note = Column(Text, nullable=True)
+    provider_model = Column(String(100), nullable=True)
+    latency_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+
+    ticket = relationship("Ticket", back_populates="suggestions")

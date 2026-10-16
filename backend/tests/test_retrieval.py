@@ -23,31 +23,6 @@ from app.retrieval.ingest import (
 from app.retrieval.search import search_kb
 from app.services import ticket_service
 
-# Isolated in-memory database for retrieval tests
-test_engine = create_engine(
-    "sqlite:///:memory:",
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool,
-)
-TestSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
-
-
-@pytest.fixture(autouse=True)
-def setup_db():
-    Base.metadata.create_all(bind=test_engine)
-    yield
-    Base.metadata.drop_all(bind=test_engine)
-
-
-@pytest.fixture
-def db_session() -> Generator[Session, None, None]:
-    db = TestSession()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
 @pytest.fixture
 def embedder() -> HashingEmbedder:
     """Offline lexical embedder requiring 0 downloads and 0 network calls."""

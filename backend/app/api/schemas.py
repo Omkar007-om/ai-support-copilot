@@ -89,6 +89,48 @@ class SourceResponse(BaseModel):
     document_title: Optional[str] = None
 
 
+class SuggestionResponse(BaseModel):
+    """Grounded recommendation subject to mandatory human review."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ticket_id: int
+    mode: str
+    status: str
+    content: Dict[str, Any]
+    edited_response: Optional[str] = None
+    reviewer_note: Optional[str] = None
+    provider_model: Optional[str] = None
+    latency_ms: Optional[int] = None
+    created_at: datetime
+    reviewed_at: Optional[datetime] = None
+
+
+class SuggestionReviewRequest(BaseModel):
+    """Request payload for approving, editing, or rejecting an AI suggestion."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    action: str = Field(..., description="'approve', 'edit', or 'reject'")
+    edited_response: Optional[str] = Field(
+        default=None,
+        description="Required when action is 'edit'; minimum 10 characters.",
+    )
+    reviewer_note: Optional[str] = Field(
+        default=None,
+        description="Optional rationale or audit notes provided by the human reviewer.",
+    )
+
+    @field_validator("action")
+    @classmethod
+    def validate_action(cls, v: str) -> str:
+        clean = v.lower().strip()
+        if clean not in ("approve", "edit", "reject"):
+            raise ValueError("action must be one of: 'approve', 'edit', 'reject'.")
+        return clean
+
+
 class TicketResponse(BaseModel):
     """Schema for returning ticket details with optional model prediction and retrieved KB sources."""
 
@@ -102,6 +144,7 @@ class TicketResponse(BaseModel):
     created_at: datetime
     prediction: Optional[PredictionResponse] = None
     sources: List[SourceResponse] = []
+    suggestion: Optional[SuggestionResponse] = None
 
 
 class TicketListResponse(BaseModel):
