@@ -77,8 +77,20 @@ class PredictionResponse(BaseModel):
     )
 
 
+class SourceResponse(BaseModel):
+    """Retrieved knowledge base source attached to a ticket."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    source_id: str
+    rank: int
+    score: float
+    excerpt: Optional[str] = None
+    document_title: Optional[str] = None
+
+
 class TicketResponse(BaseModel):
-    """Schema for returning ticket details with optional model prediction."""
+    """Schema for returning ticket details with optional model prediction and retrieved KB sources."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -89,6 +101,7 @@ class TicketResponse(BaseModel):
     status: str
     created_at: datetime
     prediction: Optional[PredictionResponse] = None
+    sources: List[SourceResponse] = []
 
 
 class TicketListResponse(BaseModel):
@@ -98,3 +111,27 @@ class TicketListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class DocumentResponse(BaseModel):
+    """Schema representing an ingested knowledge base document."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    source_id: str
+    title: str
+    filename: str
+    embedding_model: str
+    n_chunks: int
+    created_at: datetime
+
+
+class SearchResultResponse(BaseModel):
+    """Schema representing a semantic search match."""
+
+    chunk_id: int
+    document_title: str
+    source_id: str
+    excerpt: str
+    score: float

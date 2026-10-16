@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM models for tickets, model predictions, and copilot entities."""
+"""SQLAlchemy ORM models for tickets, model predictions, documents, chunks, and citations."""
 
 from datetime import datetime, timezone
 from sqlalchemy import (
@@ -7,6 +7,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     JSON,
@@ -47,6 +48,14 @@ class Ticket(Base):
         cascade="all, delete-orphan",
     )
 
+    # Relationship to retrieved knowledge base sources
+    sources = relationship(
+        "TicketSource",
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="TicketSource.rank",
+    )
+
 
 class Prediction(Base):
     """Classification model prediction record.
@@ -73,3 +82,72 @@ class Prediction(Base):
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     ticket = relationship("Ticket", back_populates="prediction")
+
+
+class Document(Base):
+    """Knowledge base document record."""
+
+    __tablename__ = "documents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    source_id = Column(String(50), unique=True, nullable=False, index=True)  # e.g. KB-0001
+    title = Column(String(255), unique=True, nullable=False, index=True)
+    filename = Column(String(255), nullable=False)
+    embedding_model = Column(String(100), nullable=False, index=True)
+    n_chunks = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    chunks = relationship(
+        "Chunk",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="Chunk.chunk_index",
+    )
+
+
+class Chunk(Base):
+    """Knowledge base chunk with binary float32 vector embedding."""
+
+    __tablename__ = "chunks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    document_id = Column(
+        Integer,
+        ForeignKey("documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_index = Column(Integer, nullable=False)
+    source_id = Column(String(50), nullable=False, index=True)  # e.g. KB-0001#1
+    text = Column(Text, nullable=False)
+    embedding = Column(LargeBinary, nullable=False)  # float32 array as raw bytes
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    document = relationship("Document", back_populates="chunks")
+
+
+class TicketSource(Base):
+    """Retrieved knowledge base source attached to a ticket."""
+
+    __tablename__ = "ticket_sources"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(
+        Integer,
+        ForeignKey("tickets.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_id = Column(
+        Integer,
+        ForeignKey("chunks.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_id = Column(String(50), nullable=False)  # e.g. KB-0001#2
+    rank = Column(Integer, nullable=False)          # 1 to 5
+    score = Column(Float, nullable=False)           # Cosine similarity score
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    ticket = relationship("Ticket", back_populates="sources")
+    chunk = relationship("Chunk")

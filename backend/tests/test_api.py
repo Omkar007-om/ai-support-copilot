@@ -7,10 +7,11 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.api.deps import get_classifier, get_db
+from app.api.deps import get_classifier, get_db, get_embedder
 from app.core.config import settings
 from app.db.models import Base
 from app.main import app
+from app.retrieval.embedder import HashingEmbedder
 
 # In-memory SQLite engine with StaticPool for fast, isolated testing
 engine_test = create_engine(
@@ -39,6 +40,7 @@ def override_get_db() -> Generator[Session, None, None]:
 
 
 app.dependency_overrides[get_db] = override_get_db
+app.dependency_overrides[get_embedder] = lambda: HashingEmbedder()
 
 
 @pytest.fixture
@@ -237,3 +239,37 @@ def test_auth_gate_x_api_key(client):
     finally:
         # Restore original key state
         settings.API_KEY = original_key
+
+
+def test_kb_upload_list_and_search(client):
+    """Verify KB document multipart upload, document listing, and semantic search endpoints."""
+    # 1. Upload markdown document
+    md_content = b"# KB-0010: Test Troubleshooting Guide\n\nStep 1: Check server logs.\nStep 2: Restart."
+    files = {"file": ("test_guide.md", md_content, "text/markdown")}
+
+    resp = client.post("/api/kb/documents", files=files)
+    assert resp.status_code == 201
+    doc_data = resp.json()
+    assert doc_data["source_id"] == "KB-0001"
+    assert "Test Troubleshooting Guide" in doc_data["title"]
+    assert doc_data["n_chunks"] >= 1
+
+    # 2. List documents
+    list_resp = client.get("/api/kb/documents")
+    assert list_resp.status_code == 200
+    docs = list_resp.json()
+    assert len(docs) == 1
+    assert docs[0]["id"] == doc_data["id"]
+
+    # 3. Duplicate title upload returns 409 Conflict
+    dup_resp = client.post("/api/kb/documents", files=files)
+    assert dup_resp.status_code == 409
+
+    # 4. Semantic search endpoint
+    search_resp = client.get("/api/kb/search?q=server+logs&k=3")
+    assert search_resp.status_code == 200
+    results = search_resp.json()
+    assert len(results) >= 1
+    assert results[0]["source_id"] == "KB-0001#1"
+    assert "server logs" in results[0]["excerpt"].lower()
+

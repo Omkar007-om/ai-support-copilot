@@ -1,17 +1,64 @@
-"""API route definitions for health checks and ticket management."""
+"""API route definitions for health checks, ticket management, and knowledge base retrieval."""
 
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from typing import List, Optional
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_classifier, get_db, verify_api_key
-from app.api.schemas import TicketCreate, TicketListResponse, TicketResponse
+from app.api.deps import get_classifier, get_db, get_embedder, verify_api_key
+from app.api.schemas import (
+    DocumentResponse,
+    PredictionResponse,
+    SearchResultResponse,
+    SourceResponse,
+    TicketCreate,
+    TicketListResponse,
+    TicketResponse,
+)
 from app.core.config import settings
+from app.db.models import Document, Ticket
 from app.ml.inference import TicketClassifier
+from app.retrieval.embedder import BaseEmbedder, EmbeddingUnavailable
+from app.retrieval.ingest import (
+    DuplicateDocumentTitleError,
+    InvalidDocumentError,
+    ingest_document,
+)
+from app.retrieval.search import search_kb
 from app.services import ticket_service
 
-router = APIRouter(prefix="/api", tags=["tickets"])
+router = APIRouter(prefix="/api", tags=["copilot"])
 
+
+def format_ticket_response(ticket: Ticket) -> TicketResponse:
+    """Format ORM Ticket model into TicketResponse with joined prediction and sources."""
+    sources: List[SourceResponse] = []
+    if ticket.sources:
+        for s in ticket.sources:
+            sources.append(
+                SourceResponse(
+                    source_id=s.source_id,
+                    rank=s.rank,
+                    score=s.score,
+                    excerpt=s.chunk.text if s.chunk else None,
+                    document_title=s.chunk.document.title if s.chunk and s.chunk.document else None,
+                )
+            )
+
+    return TicketResponse(
+        id=ticket.id,
+        title=ticket.title,
+        description=ticket.description,
+        error_message=ticket.error_message,
+        status=ticket.status,
+        created_at=ticket.created_at,
+        prediction=PredictionResponse.model_validate(ticket.prediction) if ticket.prediction else None,
+        sources=sources,
+    )
+
+
+# ------------------------------------------------------------------------------
+# System & Health
+# ------------------------------------------------------------------------------
 
 @router.get("/health", status_code=status.HTTP_200_OK)
 def health_check(
@@ -26,6 +73,10 @@ def health_check(
     }
 
 
+# ------------------------------------------------------------------------------
+# Support Tickets
+# ------------------------------------------------------------------------------
+
 @router.post(
     "/tickets",
     response_model=TicketResponse,
@@ -36,14 +87,23 @@ def create_ticket_endpoint(
     ticket_in: TicketCreate,
     db: Session = Depends(get_db),
     classifier: Optional[TicketClassifier] = Depends(get_classifier),
+    embedder: BaseEmbedder = Depends(get_embedder),
 ):
     """Submit a new support ticket.
 
-    The ticket is guaranteed to be saved first. If the ML classifier is active,
-    a probabilistic prediction guess will be computed and attached.
+    1. Ticket is guaranteed to be saved first.
+    2. ML model predicts category with calibrated confidence.
+    3. Top 5 relevant knowledge base passages are retrieved and linked.
     """
-    ticket = ticket_service.create_ticket(db=db, ticket_in=ticket_in, classifier=classifier)
-    return ticket
+    ticket = ticket_service.create_ticket(
+        db=db,
+        ticket_in=ticket_in,
+        classifier=classifier,
+        embedder=embedder,
+    )
+    # Refresh ticket to ensure all relationships are loaded
+    refreshed = ticket_service.get_ticket(db=db, ticket_id=ticket.id)
+    return format_ticket_response(refreshed or ticket)
 
 
 @router.get(
@@ -67,8 +127,9 @@ def list_tickets_endpoint(
         limit=limit,
         offset=offset,
     )
+    formatted = [format_ticket_response(t) for t in items]
     return TicketListResponse(
-        items=items,
+        items=formatted,
         total=total,
         limit=limit,
         offset=offset,
@@ -85,11 +146,98 @@ def get_ticket_endpoint(
     ticket_id: int,
     db: Session = Depends(get_db),
 ):
-    """Retrieve details and prediction for a single ticket by ID."""
+    """Retrieve details, model prediction, and retrieved sources for a single ticket by ID."""
     ticket = ticket_service.get_ticket(db=db, ticket_id=ticket_id)
     if not ticket:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Ticket with id {ticket_id} not found.",
         )
-    return ticket
+    return format_ticket_response(ticket)
+
+
+# ------------------------------------------------------------------------------
+# Knowledge Base (KB) Management & Semantic Search
+# ------------------------------------------------------------------------------
+
+@router.post(
+    "/kb/documents",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(verify_api_key)],
+)
+async def upload_document_endpoint(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    embedder: BaseEmbedder = Depends(get_embedder),
+):
+    """Upload and ingest a troubleshooting document (.txt, .md, .pdf) into the knowledge base."""
+    filename = file.filename or "unknown.txt"
+    try:
+        content_bytes = await file.read()
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Could not read uploaded file: {exc}",
+        )
+
+    try:
+        doc = ingest_document(
+            db=db,
+            filename=filename,
+            content_bytes=content_bytes,
+            embedder=embedder,
+        )
+        return doc
+    except DuplicateDocumentTitleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        )
+    except InvalidDocumentError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        )
+    except EmbeddingUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Embedding service currently unavailable: {exc}",
+        )
+
+
+@router.get(
+    "/kb/documents",
+    response_model=List[DocumentResponse],
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def list_documents_endpoint(
+    db: Session = Depends(get_db),
+):
+    """List all ingested documents in the knowledge base."""
+    docs = db.query(Document).order_by(Document.id.desc()).all()
+    return docs
+
+
+@router.get(
+    "/kb/search",
+    response_model=List[SearchResultResponse],
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def search_kb_endpoint(
+    q: str = Query(..., min_length=1, description="Semantic search query"),
+    k: int = Query(5, ge=1, le=20, description="Number of results to retrieve"),
+    db: Session = Depends(get_db),
+    embedder: BaseEmbedder = Depends(get_embedder),
+):
+    """Execute semantic top-k vector search over knowledge base chunks."""
+    try:
+        results = search_kb(db=db, query=q, k=k, embedder=embedder)
+        return results
+    except EmbeddingUnavailable as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Embedding service currently unavailable: {exc}",
+        )

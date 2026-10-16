@@ -1,4 +1,4 @@
-"""Ticket lifecycle management service ensuring resilient storage and decoupled classification."""
+"""Ticket lifecycle management service ensuring resilient storage, decoupled classification, and RAG retrieval."""
 
 import logging
 from typing import List, Optional, Tuple
@@ -6,8 +6,11 @@ from sqlalchemy import or_, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.schemas import TicketCreate
-from app.db.models import Prediction, Ticket
+from app.db.models import Prediction, Ticket, TicketSource
 from app.ml.inference import TicketClassifier
+from app.ml.text import build_ticket_text
+from app.retrieval.embedder import BaseEmbedder
+from app.retrieval.search import search_kb
 
 logger = logging.getLogger(__name__)
 
@@ -16,17 +19,18 @@ def create_ticket(
     db: Session,
     ticket_in: TicketCreate,
     classifier: Optional[TicketClassifier] = None,
+    embedder: Optional[BaseEmbedder] = None,
 ) -> Ticket:
-    """Store ticket first, then attempt probabilistic ML classification.
+    """Store ticket first, then attempt probabilistic ML classification and knowledge base retrieval.
 
     CRITICAL ARCHITECTURAL RESILIENCY:
-    The ticket is committed to the database FIRST with status 'new'.
-    If the ML model is missing, throws an exception, or encounters corrupted input,
-    the ticket is NEVER lost or discarded. It remains safely persisted with status 'new'.
+    1. The ticket is committed to the database FIRST with status 'new'.
+    2. If the ML model fails, the ticket remains safely persisted with status 'new'.
+    3. If the embedder fails or the KB is empty, retrieval errors are logged safely and
+       the ticket is never discarded.
 
-    PRIVACY / COMPLIANCE:
-    Ticket titles, descriptions, and error messages are untrusted end-user data.
-    Never log ticket text to standard loggers or error reports.
+    PRIVACY:
+    Never log ticket text or error messages containing user text.
     """
     ticket = Ticket(
         title=ticket_in.title,
@@ -38,7 +42,7 @@ def create_ticket(
     db.commit()
     db.refresh(ticket)
 
-    # Attempt inference only after the ticket is securely committed
+    # 1. Attempt ML classification
     if classifier is not None:
         try:
             pred_data = classifier.predict(
@@ -59,23 +63,51 @@ def create_ticket(
             db.commit()
             db.refresh(ticket)
         except Exception as exc:
-            # Safe logging: record ticket ID and exception class name only; NEVER user text
             logger.warning(
                 "Classification skipped for ticket id=%d due to inference error: %s",
                 ticket.id,
                 type(exc).__name__,
             )
             db.rollback()
-            # Ticket status remains 'new'
+
+    # 2. Attempt RAG retrieval for top 5 relevant knowledge base passages
+    if embedder is not None:
+        try:
+            query_text = build_ticket_text(ticket.title, ticket.description, ticket.error_message)
+            top_sources = search_kb(db=db, query=query_text, k=5, embedder=embedder)
+
+            for rank_idx, s in enumerate(top_sources, start=1):
+                ts = TicketSource(
+                    ticket_id=ticket.id,
+                    chunk_id=s["chunk_id"],
+                    source_id=s["source_id"],
+                    rank=rank_idx,
+                    score=s["score"],
+                )
+                db.add(ts)
+
+            if top_sources:
+                db.commit()
+                db.refresh(ticket)
+        except Exception as exc:
+            logger.warning(
+                "KB retrieval skipped for ticket id=%d due to search error: %s",
+                ticket.id,
+                type(exc).__name__,
+            )
+            db.rollback()
 
     return ticket
 
 
 def get_ticket(db: Session, ticket_id: int) -> Optional[Ticket]:
-    """Retrieve a single ticket by its primary key with prediction attached."""
+    """Retrieve a single ticket by its primary key with prediction and retrieved sources attached."""
     return (
         db.query(Ticket)
-        .options(joinedload(Ticket.prediction))
+        .options(
+            joinedload(Ticket.prediction),
+            joinedload(Ticket.sources).joinedload(TicketSource.chunk),
+        )
         .filter(Ticket.id == ticket_id)
         .first()
     )
@@ -88,19 +120,11 @@ def list_tickets(
     limit: int = 50,
     offset: int = 0,
 ) -> Tuple[List[Ticket], int]:
-    """Search and filter tickets with pagination.
-
-    Args:
-        db: Active database session.
-        q: Optional search query matching title, description, or error message.
-        category: Optional filter for predicted category.
-        limit: Maximum records to return (default: 50).
-        offset: Offset for pagination.
-
-    Returns:
-        Tuple of (list of matching tickets, total count matching filter).
-    """
-    query = db.query(Ticket).options(joinedload(Ticket.prediction))
+    """Search and filter tickets with pagination."""
+    query = db.query(Ticket).options(
+        joinedload(Ticket.prediction),
+        joinedload(Ticket.sources),
+    )
 
     if category:
         query = query.join(Ticket.prediction).filter(Prediction.category == category)
