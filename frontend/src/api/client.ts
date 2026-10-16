@@ -12,6 +12,7 @@ import type {
   Feedback,
   FeedbackInput,
   ModelDetailsResponse,
+  ModelVersion,
   StatsResponse,
   Suggestion,
   SuggestionReviewInput,
@@ -147,6 +148,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+
+  /** Retrieve model version history and governance records */
+  async getModelVersions(): Promise<ModelVersion[]> {
+    return request<ModelVersion[]>('/api/model/versions');
   },
 };
 

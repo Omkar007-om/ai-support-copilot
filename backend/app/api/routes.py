@@ -1,5 +1,6 @@
 import json
 import os
+from datetime import datetime
 from typing import List, Optional
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import func
@@ -12,6 +13,7 @@ from app.api.schemas import (
     FeedbackCreate,
     FeedbackResponse,
     ModelDetailsResponse,
+    ModelVersionResponse,
     PredictionResponse,
     SearchResultResponse,
     SourceResponse,
@@ -23,7 +25,7 @@ from app.api.schemas import (
     TicketResponse,
 )
 from app.core.config import settings
-from app.db.models import Document, Feedback, Prediction, Suggestion, Ticket, utc_now
+from app.db.models import Document, Feedback, ModelVersion, Prediction, Suggestion, Ticket, utc_now
 from app.llm.providers import OpenAICompatibleClient
 from app.ml.inference import TicketClassifier
 from app.retrieval.embedder import BaseEmbedder, EmbeddingUnavailable
@@ -514,6 +516,7 @@ def submit_ticket_feedback_endpoint(
     )
 
     # Upsert feedback
+    now = utc_now()
     existing_feedback = db.query(Feedback).filter(Feedback.ticket_id == ticket_id).first()
     if existing_feedback:
         existing_feedback.predicted_category = predicted_cat
@@ -521,7 +524,7 @@ def submit_ticket_feedback_endpoint(
         existing_feedback.is_correct = is_correct
         existing_feedback.note = feedback_in.note
         existing_feedback.trainable = feedback_in.trainable
-        existing_feedback.updated_at = utc_now()
+        existing_feedback.updated_at = now
         feedback_obj = existing_feedback
     else:
         feedback_obj = Feedback(
@@ -531,11 +534,70 @@ def submit_ticket_feedback_endpoint(
             is_correct=is_correct,
             note=feedback_in.note,
             trainable=feedback_in.trainable,
+            created_at=now,
+            updated_at=now,
         )
         db.add(feedback_obj)
 
     db.commit()
     db.refresh(feedback_obj)
     return feedback_obj
+
+
+# ------------------------------------------------------------------------------
+# Controlled Retraining & Model Versions (Phase 8)
+# ------------------------------------------------------------------------------
+
+@router.get(
+    "/model/versions",
+    response_model=List[ModelVersionResponse],
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def get_model_versions_endpoint(
+    db: Session = Depends(get_db),
+    classifier: Optional[TicketClassifier] = Depends(get_classifier),
+):
+    """Retrieve model versions history, status, provenance, and promotion decisions."""
+    versions = db.query(ModelVersion).order_by(ModelVersion.id.desc()).all()
+    if not versions:
+        # Auto-seed initial active baseline v1 model if available on disk
+        backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        active_dir = os.path.join(backend_dir, "models", "active")
+        meta_path = os.path.join(active_dir, "metadata.json")
+        metrics_path = os.path.join(active_dir, "metrics.json")
+        if os.path.exists(meta_path) and os.path.exists(metrics_path):
+            try:
+                with open(meta_path, "r", encoding="utf-8") as f:
+                    meta = json.load(f)
+                with open(metrics_path, "r", encoding="utf-8") as f:
+                    metrics = json.load(f)
+
+                trained_at_str = meta.get("trained_at")
+                trained_at_dt = (
+                    datetime.fromisoformat(trained_at_str)
+                    if trained_at_str
+                    else utc_now()
+                )
+
+                v1 = ModelVersion(
+                    version=meta.get("version", "v1"),
+                    status="active",
+                    trained_at=trained_at_dt,
+                    n_train=meta.get("n_train", 1328),
+                    n_feedback=meta.get("n_feedback", 0),
+                    n_test=meta.get("n_test", 360),
+                    metrics=metrics.get("active_model", {}),
+                    decision_reason="Initial baseline model trained on synthetic compositional dataset.",
+                )
+                db.add(v1)
+                db.commit()
+                db.refresh(v1)
+                versions = [v1]
+            except Exception:
+                pass
+
+    return versions
+
 
 

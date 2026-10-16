@@ -170,7 +170,8 @@ class FeedbackResponse(BaseModel):
     note: Optional[str] = None
     trainable: bool
     created_at: datetime
-    updated_at: datetime
+    updated_at: Optional[datetime] = None
+
 
 
 class TicketResponse(BaseModel):
@@ -247,4 +248,22 @@ class ModelDetailsResponse(BaseModel):
     version: Optional[str] = None
     metadata: Optional[Dict[str, Any]] = None
     metrics: Optional[Dict[str, Any]] = None
+
+
+class ModelVersionResponse(BaseModel):
+    """Schema representing recorded model version in governance history."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    version: str
+    status: str
+    trained_at: datetime
+    n_train: int
+    n_feedback: int
+    n_test: int
+    metrics: Dict[str, Any]
+    decision_reason: str
+    created_at: datetime
+
 

@@ -175,6 +175,19 @@ export interface ModelDetailsResponse {
   metrics: ModelMetricsData | null;
 }
 
+export interface ModelVersion {
+  id: number;
+  version: string;
+  status: 'active' | 'archived' | 'rejected' | 'rolled_back' | string;
+  trained_at: string;
+  n_train: number;
+  n_feedback: number;
+  n_test: number;
+  metrics: Record<string, unknown>;
+  decision_reason: string;
+  created_at: string;
+}
+
 export interface SuggestionReviewInput {
   action: 'approve' | 'edit' | 'reject';
   edited_response?: string;

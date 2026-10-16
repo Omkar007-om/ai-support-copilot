@@ -17,7 +17,13 @@ _llm_client_instance: Optional[OpenAICompatibleClient] = None
 
 
 def get_classifier() -> Optional[TicketClassifier]:
-    """Dependency that lazily initializes and provides the TicketClassifier instance."""
+    """Dependency that lazily initializes and provides the TicketClassifier instance.
+
+    HOT-RELOAD NOTE:
+    Every request checks the file modification timestamp of models/active/model.joblib.
+    If a new model was promoted or rolled back on disk, the in-memory pipeline is reloaded
+    immediately with zero downtime.
+    """
     global _classifier_instance
     if _classifier_instance is None:
         backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,7 +33,10 @@ def get_classifier() -> Optional[TicketClassifier]:
                 _classifier_instance = TicketClassifier()
             except Exception:
                 _classifier_instance = None
+    else:
+        _classifier_instance.check_for_reload()
     return _classifier_instance
+
 
 
 def get_embedder() -> BaseEmbedder:

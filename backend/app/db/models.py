@@ -228,6 +228,31 @@ class Feedback(Base):
     trainable = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
-
     ticket = relationship("Ticket", back_populates="feedback")
+
+
+class ModelVersion(Base):
+    """Lifecycle tracking and governance record for model versions.
+
+    MLOPS & GOVERNANCE ARCHITECTURE:
+    - version: Semantic identifier (e.g. "v1", "v2").
+    - status: 'active', 'archived', 'rejected', 'rolled_back'.
+    - n_train, n_feedback, n_test: Sample size provenance.
+    - metrics: Snapshot of test set evaluation metrics at decision time.
+    - decision_reason: Human-readable rationale for promotion, rejection, or rollback.
+    """
+
+    __tablename__ = "model_versions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    version = Column(String(50), nullable=False, unique=True, index=True)
+    status = Column(String(50), nullable=False, default="active", index=True)
+    trained_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    n_train = Column(Integer, nullable=False)
+    n_feedback = Column(Integer, nullable=False, default=0)
+    n_test = Column(Integer, nullable=False)
+    metrics = Column(JSON, nullable=False)
+    decision_reason = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+
 

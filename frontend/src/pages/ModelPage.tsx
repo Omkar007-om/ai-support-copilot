@@ -2,14 +2,16 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  History,
   RefreshCw,
   Scale,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { ModelDetailsResponse } from '../api/types';
+import type { ModelDetailsResponse, ModelVersion } from '../api/types';
 
 export const ModelPage: React.FC = () => {
   const [modelData, setModelData] = useState<ModelDetailsResponse | null>(null);
+  const [versions, setVersions] = useState<ModelVersion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,8 +19,12 @@ export const ModelPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.getModelDetails();
+      const [data, vers] = await Promise.all([
+        api.getModelDetails(),
+        api.getModelVersions().catch(() => []),
+      ]);
       setModelData(data);
+      setVersions(vers);
     } catch (err: unknown) {
       if (err instanceof Error) {
         setError(err.message);
@@ -384,6 +390,105 @@ export const ModelPage: React.FC = () => {
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Version History & Governance Table */}
+      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="flex items-center gap-2">
+            <History className="w-5 h-5 text-indigo-600 shrink-0" />
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Model Governance & Version History
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Audit trail of retraining iterations, candidate promotion decisions, rollback states, and data provenance.
+              </p>
+            </div>
+          </div>
+          <span className="text-xs font-mono px-2.5 py-1 bg-slate-100 text-slate-600 rounded-full border border-slate-200 self-start sm:self-auto">
+            {versions.length} recorded {versions.length === 1 ? 'version' : 'versions'}
+          </span>
+        </div>
+
+        {versions.length === 0 ? (
+          <div className="p-8 text-center text-slate-400 text-xs">
+            No historical model versions recorded in governance database yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                  <th className="py-2.5 px-4">Version</th>
+                  <th className="py-2.5 px-4">Status</th>
+                  <th className="py-2.5 px-4">Trained Date</th>
+                  <th className="py-2.5 px-4">Data Provenance</th>
+                  <th className="py-2.5 px-4">Macro F1</th>
+                  <th className="py-2.5 px-4">Accuracy</th>
+                  <th className="py-2.5 px-4">Governance Decision Rationale</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {versions.map((ver) => {
+                  const m = ver.metrics as Record<string, number | undefined> | undefined;
+                  const f1 = typeof m?.macro_f1 === 'number' ? m.macro_f1.toFixed(4) : '-';
+                  const acc =
+                    typeof m?.accuracy === 'number' ? (m.accuracy * 100).toFixed(2) + '%' : '-';
+                  return (
+                    <tr key={ver.id} className="hover:bg-slate-50/70 transition">
+                      <td className="py-3 px-4 font-mono font-bold text-slate-900">
+                        {ver.version}
+                      </td>
+                      <td className="py-3 px-4">
+                        {ver.status === 'active' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            Active
+                          </span>
+                        )}
+                        {ver.status === 'archived' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-medium uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300">
+                            Archived
+                          </span>
+                        )}
+                        {ver.status === 'rejected' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-semibold uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-300">
+                            Rejected
+                          </span>
+                        )}
+                        {ver.status === 'rolled_back' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-2xs font-semibold uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
+                            Rolled Back
+                          </span>
+                        )}
+                        {!['active', 'archived', 'rejected', 'rolled_back'].includes(ver.status) && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-2xs font-mono bg-slate-100 text-slate-600 border border-slate-200">
+                            {ver.status}
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-600 whitespace-nowrap">
+                        {new Date(ver.trained_at).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-2xs text-slate-600 whitespace-nowrap">
+                        Train: {ver.n_train} | Feedback: {ver.n_feedback} | Test: {ver.n_test}
+                      </td>
+                      <td className="py-3 px-4 font-mono font-bold text-blue-700">
+                        {f1}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-700">
+                        {acc}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 max-w-xs break-words leading-relaxed text-xs">
+                        {ver.decision_reason}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );
