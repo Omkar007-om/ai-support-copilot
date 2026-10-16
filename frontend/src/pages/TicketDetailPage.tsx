@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Shield,
   Sparkles,
+  Tag,
   X,
 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
@@ -40,6 +41,41 @@ export const TicketDetailPage: React.FC<TicketDetailPageProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
+  // Verified Feedback states (Phase 7)
+  const [categories, setCategories] = useState<string[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [feedbackNote, setFeedbackNote] = useState<string>('');
+  const [trainable, setTrainable] = useState<boolean>(true);
+  const [feedbackLoading, setFeedbackLoading] = useState<boolean>(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackSuccess, setFeedbackSuccess] = useState<string | null>(null);
+  const [isEditingFeedback, setIsEditingFeedback] = useState<boolean>(false);
+
+  // Load categories for verification dropdown
+  useEffect(() => {
+    const loadCategories = async () => {
+      try {
+        const cats = await api.getCategories();
+        setCategories(cats);
+        if (cats.length > 0 && !selectedCategory) {
+          setSelectedCategory(cats[0]);
+        }
+      } catch {
+        const fallback = [
+          'Access and Authentication',
+          'Application Errors',
+          'Database',
+          'Network',
+          'Performance Issues',
+          'Server and Infrastructure',
+        ];
+        setCategories(fallback);
+        setSelectedCategory(fallback[0]);
+      }
+    };
+    loadCategories();
+  }, []);
+
   const fetchTicket = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -50,6 +86,13 @@ export const TicketDetailPage: React.FC<TicketDetailPageProps> = ({
         setEditedResponse(
           data.suggestion.edited_response || data.suggestion.content.suggested_response
         );
+      }
+      if (data.feedback) {
+        setSelectedCategory(data.feedback.corrected_category);
+        setFeedbackNote(data.feedback.note || '');
+        setTrainable(data.feedback.trainable);
+      } else if (data.prediction?.category) {
+        setSelectedCategory(data.prediction.category);
       }
     } catch (err: unknown) {
       if (err instanceof Error) {
@@ -65,6 +108,39 @@ export const TicketDetailPage: React.FC<TicketDetailPageProps> = ({
   useEffect(() => {
     fetchTicket();
   }, [fetchTicket]);
+
+  const handleFeedbackSubmit = async (overrideCategory?: string, isCorrectExplicit?: boolean) => {
+    setFeedbackError(null);
+    setFeedbackSuccess(null);
+    const targetCategory = overrideCategory || selectedCategory;
+
+    if (!targetCategory) {
+      setFeedbackError('Please select a valid category.');
+      return;
+    }
+
+    setFeedbackLoading(true);
+    try {
+      const fb = await api.submitFeedback(ticketId, {
+        corrected_category: targetCategory,
+        is_correct: isCorrectExplicit,
+        note: feedbackNote.trim() || undefined,
+        trainable,
+      });
+      setTicket((prev) => (prev ? { ...prev, feedback: fb } : null));
+      setIsEditingFeedback(false);
+      setFeedbackSuccess('Verified ground-truth category feedback recorded.');
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setFeedbackError(err.message);
+      } else {
+        setFeedbackError('Failed to record category feedback.');
+      }
+    } finally {
+      setFeedbackLoading(false);
+    }
+  };
+
 
   const handleReviewAction = async (action: 'approve' | 'edit' | 'reject') => {
     setActionError(null);
@@ -376,6 +452,150 @@ export const TicketDetailPage: React.FC<TicketDetailPageProps> = ({
               </div>
             ) : (
               <p className="text-xs text-slate-400 italic">No prediction available.</p>
+            )}
+          </div>
+
+          {/* Verified Category Feedback Card (Phase 7) */}
+          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <Tag className="w-4 h-4 text-emerald-600" />
+                <h3 className="text-sm font-bold text-slate-900">Verified Category Feedback</h3>
+              </div>
+              {ticket.feedback && (
+                <span
+                  className={`px-2 py-0.5 rounded text-2xs font-semibold ${
+                    ticket.feedback.is_correct
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-purple-100 text-purple-800'
+                  }`}
+                >
+                  {ticket.feedback.is_correct ? 'Prediction Verified' : 'Category Corrected'}
+                </span>
+              )}
+            </div>
+
+            {feedbackError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+                {feedbackError}
+              </div>
+            )}
+
+            {feedbackSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-xs text-emerald-800">
+                {feedbackSuccess}
+              </div>
+            )}
+
+            {ticket.feedback && !isEditingFeedback ? (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="p-2.5 bg-slate-50 rounded border border-slate-200 space-y-0.5">
+                    <span className="text-2xs text-slate-400 uppercase font-semibold">Model Guess</span>
+                    <div className="font-semibold text-slate-700 truncate">{ticket.feedback.predicted_category}</div>
+                  </div>
+                  <div className="p-2.5 bg-emerald-50/60 rounded border border-emerald-200 space-y-0.5">
+                    <span className="text-2xs text-emerald-600 uppercase font-semibold">Verified Ground Truth</span>
+                    <div className="font-bold text-emerald-900 truncate">{ticket.feedback.corrected_category}</div>
+                  </div>
+                </div>
+
+                {ticket.feedback.note && (
+                  <div className="p-2.5 bg-slate-50 rounded text-xs text-slate-600 border border-slate-100 italic">
+                    "{ticket.feedback.note}"
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-2xs text-slate-400 pt-1">
+                  <span>{ticket.feedback.trainable ? 'Approved for retraining (Phase 8)' : 'Flagged non-trainable'}</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingFeedback(true)}
+                    className="text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
+                  >
+                    Change Feedback
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Verify or correct the domain category to contribute ground truth into the retraining pipeline.
+                </p>
+
+                {/* Quick Confirm button if prediction exists */}
+                {prediction && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={feedbackLoading}
+                      onClick={() => handleFeedbackSubmit(prediction.category, true)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 bg-emerald-600 text-white text-xs font-semibold rounded-lg hover:bg-emerald-700 disabled:opacity-50 transition shadow-2xs cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      Confirm Correct ({prediction.category})
+                    </button>
+                  </div>
+                )}
+
+                {/* Manual Correction Form */}
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <label className="text-2xs font-semibold text-slate-600 uppercase tracking-wider block">
+                    Or Select Correct Category:
+                  </label>
+                  <select
+                    value={selectedCategory}
+                    onChange={(e) => setSelectedCategory(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-lg text-xs bg-white text-slate-800 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    value={feedbackNote}
+                    onChange={(e) => setFeedbackNote(e.target.value)}
+                    placeholder="Operator justification note (optional)..."
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                  />
+
+                  <div className="flex items-center justify-between pt-1">
+                    <label className="flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={trainable}
+                        onChange={(e) => setTrainable(e.target.checked)}
+                        className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      />
+                      <span className="text-2xs">Eligible for retraining (trainable)</span>
+                    </label>
+
+                    <div className="flex items-center gap-2">
+                      {isEditingFeedback && (
+                        <button
+                          type="button"
+                          onClick={() => setIsEditingFeedback(false)}
+                          className="text-xs text-slate-500 hover:text-slate-700 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={feedbackLoading || !selectedCategory}
+                        onClick={() => handleFeedbackSubmit()}
+                        className="px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700 disabled:opacity-50 transition shadow-2xs cursor-pointer"
+                      >
+                        {feedbackLoading ? 'Saving...' : 'Save Feedback'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
           </div>
 

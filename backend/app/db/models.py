@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from sqlalchemy import (
+    Boolean,
     Column,
     DateTime,
     Float,
@@ -63,6 +64,15 @@ class Ticket(Base):
         cascade="all, delete-orphan",
         order_by="Suggestion.id.desc()",
     )
+
+    # Relationship to verified human feedback
+    feedback = relationship(
+        "Feedback",
+        back_populates="ticket",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
 
 
 class Prediction(Base):
@@ -186,6 +196,38 @@ class Suggestion(Base):
     provider_model = Column(String(100), nullable=True)
     latency_ms = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
-    reviewed_at = Column(DateTime(timezone=True), nullable=True)
-
     ticket = relationship("Ticket", back_populates="suggestions")
+
+
+class Feedback(Base):
+    """Verified ground-truth category feedback provided by a human operator.
+
+    DATA FLYWHEEL / ACTIVE RETRAINING ARCHITECTURE:
+    - `predicted_category` and `corrected_category` are stored SEPARATELY.
+      This preserves empirical auditability of model classification error rates.
+    - `is_correct`: True if predicted == corrected.
+    - `trainable`: Flag indicating whether this human-verified record is approved
+      for incorporation into subsequent supervised model retraining cycles (Phase 8).
+    - Upsert semantics: Exactly one verified feedback record exists per ticket.
+    """
+
+    __tablename__ = "feedback"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(
+        Integer,
+        ForeignKey("tickets.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    predicted_category = Column(String(100), nullable=False)
+    corrected_category = Column(String(100), nullable=False)
+    is_correct = Column(Boolean, nullable=False)
+    note = Column(Text, nullable=True)
+    trainable = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False)
+
+    ticket = relationship("Ticket", back_populates="feedback")
+

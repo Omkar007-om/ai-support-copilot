@@ -131,8 +131,50 @@ class SuggestionReviewRequest(BaseModel):
         return clean
 
 
+class FeedbackCreate(BaseModel):
+    """Schema for submitting human category verification or correction."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    corrected_category: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        description="Ground-truth category verified or corrected by human operator.",
+    )
+    is_correct: Optional[bool] = Field(
+        default=None,
+        description="Explicit flag if prediction was correct. Inferred if omitted.",
+    )
+    note: Optional[str] = Field(
+        default=None,
+        max_length=1000,
+        description="Optional human rationale or diagnostic note.",
+    )
+    trainable: bool = Field(
+        default=True,
+        description="Whether this sample is eligible for Phase 8 retraining.",
+    )
+
+
+class FeedbackResponse(BaseModel):
+    """Schema representing persisted ground-truth feedback."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ticket_id: int
+    predicted_category: str
+    corrected_category: str
+    is_correct: bool
+    note: Optional[str] = None
+    trainable: bool
+    created_at: datetime
+    updated_at: datetime
+
+
 class TicketResponse(BaseModel):
-    """Schema for returning ticket details with optional model prediction and retrieved KB sources."""
+    """Schema for returning ticket details with optional model prediction, retrieved KB sources, and verified feedback."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -145,6 +187,8 @@ class TicketResponse(BaseModel):
     prediction: Optional[PredictionResponse] = None
     sources: List[SourceResponse] = []
     suggestion: Optional[SuggestionResponse] = None
+    feedback: Optional[FeedbackResponse] = None
+
 
 
 class TicketListResponse(BaseModel):

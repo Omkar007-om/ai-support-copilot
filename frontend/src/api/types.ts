@@ -64,6 +64,25 @@ export interface Suggestion {
   reviewed_at?: string | null;
 }
 
+export interface Feedback {
+  id: number;
+  ticket_id: number;
+  predicted_category: string;
+  corrected_category: string;
+  is_correct: boolean;
+  note?: string | null;
+  trainable: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FeedbackInput {
+  corrected_category: string;
+  is_correct?: boolean;
+  note?: string;
+  trainable?: boolean;
+}
+
 export interface Ticket {
   id: number;
   title: string;
@@ -74,6 +93,7 @@ export interface Ticket {
   prediction?: Prediction | null;
   sources?: Source[];
   suggestion?: Suggestion | null;
+  feedback?: Feedback | null;
 }
 
 export interface TicketCreateInput {
@@ -81,6 +101,7 @@ export interface TicketCreateInput {
   description: string;
   error_message?: string | null;
 }
+
 
 export interface TicketListResponse {
   items: Ticket[];

@@ -9,6 +9,8 @@
  */
 
 import type {
+  Feedback,
+  FeedbackInput,
   ModelDetailsResponse,
   StatsResponse,
   Suggestion,
@@ -133,4 +135,18 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
+
+  /** Retrieve valid category classes from active model pipeline */
+  async getCategories(): Promise<string[]> {
+    return request<string[]>('/api/categories');
+  },
+
+  /** Submit or update verified ground truth feedback for a ticket */
+  async submitFeedback(ticketId: number, input: FeedbackInput): Promise<Feedback> {
+    return request<Feedback>(`/api/tickets/${ticketId}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
 };
+

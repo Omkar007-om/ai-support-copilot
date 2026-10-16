@@ -9,6 +9,8 @@ from app.api.deps import get_classifier, get_db, get_embedder, get_llm_client, v
 from app.api.schemas import (
     CategoryCount,
     DocumentResponse,
+    FeedbackCreate,
+    FeedbackResponse,
     ModelDetailsResponse,
     PredictionResponse,
     SearchResultResponse,
@@ -21,7 +23,7 @@ from app.api.schemas import (
     TicketResponse,
 )
 from app.core.config import settings
-from app.db.models import Document, Prediction, Suggestion, Ticket
+from app.db.models import Document, Feedback, Prediction, Suggestion, Ticket, utc_now
 from app.llm.providers import OpenAICompatibleClient
 from app.ml.inference import TicketClassifier
 from app.retrieval.embedder import BaseEmbedder, EmbeddingUnavailable
@@ -37,7 +39,7 @@ router = APIRouter(prefix="/api", tags=["copilot"])
 
 
 def format_ticket_response(ticket: Ticket) -> TicketResponse:
-    """Format ORM Ticket model into TicketResponse with joined prediction, sources, and suggestion."""
+    """Format ORM Ticket model into TicketResponse with joined prediction, sources, suggestion, and feedback."""
     sources: List[SourceResponse] = []
     if ticket.sources:
         for s in ticket.sources:
@@ -69,7 +71,9 @@ def format_ticket_response(ticket: Ticket) -> TicketResponse:
         prediction=PredictionResponse.model_validate(ticket.prediction) if ticket.prediction else None,
         sources=sources,
         suggestion=latest_suggestion,
+        feedback=FeedbackResponse.model_validate(ticket.feedback) if ticket.feedback else None,
     )
+
 
 
 # ------------------------------------------------------------------------------
@@ -420,4 +424,118 @@ def get_model_endpoint(
         metadata=metadata,
         metrics=metrics,
     )
+
+
+# ------------------------------------------------------------------------------
+# Verified Human Feedback (Phase 7)
+# ------------------------------------------------------------------------------
+
+@router.get(
+    "/categories",
+    response_model=List[str],
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def get_categories_endpoint(
+    classifier: Optional[TicketClassifier] = Depends(get_classifier),
+):
+    """Return recognized category classes from the active model pipeline."""
+    if classifier and hasattr(classifier, "classes_") and classifier.classes_:
+        return list(classifier.classes_)
+    if classifier and classifier.pipeline is not None and hasattr(classifier.pipeline, "classes_"):
+        return list(classifier.pipeline.classes_)
+
+    return [
+        "Access and Authentication",
+        "Application Errors",
+        "Database",
+        "Network",
+        "Performance Issues",
+        "Server and Infrastructure",
+    ]
+
+
+@router.post(
+    "/tickets/{ticket_id}/feedback",
+    response_model=FeedbackResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(verify_api_key)],
+)
+def submit_ticket_feedback_endpoint(
+    ticket_id: int,
+    feedback_in: FeedbackCreate,
+    db: Session = Depends(get_db),
+    classifier: Optional[TicketClassifier] = Depends(get_classifier),
+):
+    """Submit or update verified ground truth category feedback for a ticket (upsert)."""
+    ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
+    if not ticket:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ticket #{ticket_id} not found.",
+        )
+
+    # Determine recognized categories
+    if classifier and hasattr(classifier, "classes_") and classifier.classes_:
+        valid_categories = list(classifier.classes_)
+    elif classifier and classifier.pipeline is not None and hasattr(classifier.pipeline, "classes_"):
+        valid_categories = list(classifier.pipeline.classes_)
+    else:
+        valid_categories = [
+            "Access and Authentication",
+            "Application Errors",
+            "Database",
+            "Network",
+            "Performance Issues",
+            "Server and Infrastructure",
+        ]
+
+    if feedback_in.corrected_category not in valid_categories:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Unknown category '{feedback_in.corrected_category}'. "
+                f"Must be one of: {valid_categories}"
+            ),
+        )
+
+    # Snapshot predicted category from ticket prediction (or fallback if unclassified)
+    predicted_cat = (
+        ticket.prediction.category
+        if ticket.prediction and ticket.prediction.category
+        else "Unclassified"
+    )
+
+    # Determine is_correct
+    is_correct = (
+        feedback_in.is_correct
+        if feedback_in.is_correct is not None
+        else (feedback_in.corrected_category == predicted_cat)
+    )
+
+    # Upsert feedback
+    existing_feedback = db.query(Feedback).filter(Feedback.ticket_id == ticket_id).first()
+    if existing_feedback:
+        existing_feedback.predicted_category = predicted_cat
+        existing_feedback.corrected_category = feedback_in.corrected_category
+        existing_feedback.is_correct = is_correct
+        existing_feedback.note = feedback_in.note
+        existing_feedback.trainable = feedback_in.trainable
+        existing_feedback.updated_at = utc_now()
+        feedback_obj = existing_feedback
+    else:
+        feedback_obj = Feedback(
+            ticket_id=ticket_id,
+            predicted_category=predicted_cat,
+            corrected_category=feedback_in.corrected_category,
+            is_correct=is_correct,
+            note=feedback_in.note,
+            trainable=feedback_in.trainable,
+        )
+        db.add(feedback_obj)
+
+    db.commit()
+    db.refresh(feedback_obj)
+    return feedback_obj
+
 

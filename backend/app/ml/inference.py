@@ -78,6 +78,13 @@ class TicketClassifier:
             return True
         return False
 
+    @property
+    def classes_(self) -> List[str]:
+        """Return list of category class labels recognized by the active pipeline."""
+        if self.pipeline is not None and hasattr(self.pipeline, "classes_"):
+            return list(self.pipeline.classes_)
+        return []
+
     def predict(
         self,
         title: str,
