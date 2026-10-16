@@ -1,0 +1,41 @@
+======================================================================
+KNOWLEDGE BASE RETRIEVAL EVALUATION REPORT
+======================================================================
+Embedder Model:      sentence-transformers/all-MiniLM-L6-v2
+Embedding Dimension: 384
+Evaluation Dataset:  D:\Projects\ai-support-copilot\backend\data\retrieval_eval.csv (24 queries)
+Unsupported Dataset: D:\Projects\ai-support-copilot\backend\data\retrieval_unsupported.txt (8 queries)
+----------------------------------------------------------------------
+1. OVERALL RETRIEVAL ACCURACY
+   Recall@1:   95.83% (23/24)
+   Recall@3:  100.00% (24/24)
+   Recall@5:  100.00% (24/24)
+   MRR:       0.9792
+----------------------------------------------------------------------
+2. BREAKDOWN BY QUERY TYPE
+   [KEYWORD     ] N=12 | Recall@1: 100.0% | Recall@3: 100.0% | Recall@5: 100.0% | MRR: 1.0000
+   [PARAPHRASED ] N=12 | Recall@1:  91.7% | Recall@3: 100.0% | Recall@5: 100.0% | MRR: 0.9583
+----------------------------------------------------------------------
+3. TOP-1 SIMILARITY SCORE DISTRIBUTIONS & THRESHOLD ANALYSIS
+   (Used to establish empirically calibrated MIN_RETRIEVAL_SCORE)
+   Supported Queries (N=24):
+     Min:    0.3056
+     Max:    0.6084
+     Mean:   0.4362
+     Median: 0.4261
+   Unsupported / Out-of-Scope Queries (N=8):
+     Min:    0.1433
+     Max:    0.3528
+     Mean:   0.2271
+     Median: 0.2189
+   Empirical Delta (Mean Difference): 0.2091
+   Recommended Safe MIN_RETRIEVAL_SCORE: 0.2500 - 0.3500
+----------------------------------------------------------------------
+4. RETRIEVAL MISSES / SUB-OPTIMAL RANKS (Total: 1)
+   [1] Query: 'api response latency degraded from 50ms to 4000ms under moderate load' (paraphrased)
+       Target:   KB-0006: High CPU and Performance Degradation Diagnostics
+       Rank:     2
+       Top Pick: KB-0004: Web Application Runtime Errors and 500 Responses (Score: 0.4086)
+======================================================================
+DISCLAIMER: Synthetic evaluation runbooks and queries for portfolio demonstration.
+======================================================================

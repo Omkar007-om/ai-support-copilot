@@ -1,0 +1,74 @@
+[
+  {
+    "id": "eval-01",
+    "category": "Database",
+    "title": "Postgres connection pool exhausted under checkout load",
+    "description": "Our e-commerce checkout API started rejecting requests with 'remaining connection slots are reserved for non-replication superuser connections'. Application pods cannot establish new database sessions and connection latency has exceeded 15 seconds.",
+    "error_message": "psycopg2.OperationalError: FATAL: remaining connection slots are reserved for non-replication superuser connections",
+    "is_supported": true,
+    "expected_target_doc": "KB-0001: Database Connection Pool and Deadlock Resolution Guide"
+  },
+  {
+    "id": "eval-02",
+    "category": "Network",
+    "title": "WireGuard corporate VPN handshake fails after macOS update",
+    "description": "Remote engineering staff report being unable to connect to internal staging environments. The VPN client logs show continuous handshake retry attempts with endpoint 198.51.100.24:51820 without receiving a reply. Split tunnel DNS resolution is completely failing.",
+    "error_message": "WireGuard: Handshake did not complete after 5 seconds, retrying. (Peer: 198.51.100.24)",
+    "is_supported": true,
+    "expected_target_doc": "KB-0002: Corporate Network and VPN Connectivity Runbook"
+  },
+  {
+    "id": "eval-03",
+    "category": "Access and Authentication",
+    "title": "SSO login loop and SAML assertion clock skew error",
+    "description": "Employees attempting to log into the internal portal via corporate Okta SSO get bounced back to the login page repeatedly. The authentication log reports invalid assertion timestamps due to a time synchronization skew between the identity provider and application server.",
+    "error_message": "SAML2ValidationError: Assertion is not yet valid or has expired. Clock skew exceeded max tolerance of 120s.",
+    "is_supported": true,
+    "expected_target_doc": "KB-0003: Single Sign-On and Identity Access Triage Guide"
+  },
+  {
+    "id": "eval-04",
+    "category": "Application Errors",
+    "title": "HTTP 500 unhandled null pointer exception on order submission",
+    "description": "Users are encountering a generic 500 error page when submitting international shipping orders. Application server logs display an unhandled NullReferenceException in the TaxCalculationService module during address verification.",
+    "error_message": "System.NullReferenceException: Object reference not set to an instance of an object at TaxCalculationService.CalculateVat() in /app/services/tax.cs:line 142",
+    "is_supported": true,
+    "expected_target_doc": "KB-0004: Web Application Runtime Errors and 500 Responses"
+  },
+  {
+    "id": "eval-05",
+    "category": "Server and Infrastructure",
+    "title": "Root filesystem full 100% inode exhaustion on prod-worker-04",
+    "description": "The background job worker pod has ceased processing tasks. Running df -h shows /var/log is at 100% capacity with 0 bytes available, and df -i indicates complete inode exhaustion caused by unrotated application debug log files.",
+    "error_message": "OSError: [Errno 28] No space left on device: '/var/log/app/worker.log.tmp'",
+    "is_supported": true,
+    "expected_target_doc": "KB-0005: Linux Host Infrastructure and Storage Exhaustion"
+  },
+  {
+    "id": "eval-06",
+    "category": "Performance Issues",
+    "title": "Severe API latency spike and Redis cache thrashing",
+    "description": "Average response latency on the user profile API degraded from 45ms to 3800ms. Redis memory usage reached maxmemory limit causing aggressive volatile-lru evictions, resulting in cache hit ratio dropping from 98% to 12% and hammering the backend database.",
+    "error_message": "OOM command not allowed when used memory > 'maxmemory'. Evicted 45210 keys in last 60s.",
+    "is_supported": true,
+    "expected_target_doc": "KB-0006: High CPU and Performance Degradation Diagnostics"
+  },
+  {
+    "id": "eval-07",
+    "category": "Hardware and Facilities",
+    "title": "Floor 3 laser printer jammed with error code 13.00.00",
+    "description": "The departmental HP LaserJet printer in room 302 stopped printing quarterly budget handouts. The front LCD panel displays '13.00.00 Jam in Tray 2'. We opened the lower drawer but cannot reach the folded paper accordion.",
+    "error_message": "Printer Error: 13.00.00 Paper Jam in Tray 2",
+    "is_supported": false,
+    "expected_target_doc": null
+  },
+  {
+    "id": "eval-08",
+    "category": "Corporate Facilities / HR",
+    "title": "Expensify corporate credit card monthly reimbursement approval pending",
+    "description": "I submitted client dinner expenses two weeks ago on my corporate AMEX card. The report status is stuck on 'Awaiting Level 2 Manager Signoff'. Need help routing the claim to our interim finance controller so late fees are not incurred.",
+    "error_message": null,
+    "is_supported": false,
+    "expected_target_doc": null
+  }
+]

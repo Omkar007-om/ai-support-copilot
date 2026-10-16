@@ -1,0 +1,34 @@
+======================================================================
+GENERATION & SUGGESTION WORKFLOW EVALUATION REPORT
+======================================================================
+Evaluation Dataset:       D:\Projects\ai-support-copilot\backend\data\generation_eval.json (8 cases)
+LLM Provider Configured:  none
+Embedder Model:           sentence-transformers/all-MiniLM-L6-v2
+Classifier Version:       v1
+----------------------------------------------------------------------
+1. CORE WORKFLOW RELIABILITY METRICS
+   Workflow Completion Rate:      100.00% (8/8 completed)
+   Supported Cases Evaluated:     6
+   Supported Source Hit Rate:     100.00% (6/6 target runbooks retrieved)
+   Supported LLM Draft Rate:        0.00% (0/6)
+   Unsupported Cases Evaluated:   2
+   Unsupported Handled Safely:     50.00% (1/2 marked insufficient evidence)
+   Offline Fallback Triggered:    7 times
+----------------------------------------------------------------------
+2. GROUNDING & SAFETY DEFENSE METRICS
+   Total Actionable Steps:        15
+   Valid Grounded Citations:      14
+   Dropped Invalid Citations:     0
+   Dropped Destructive Steps:     0
+----------------------------------------------------------------------
+3. LATENCY BENCHMARKS
+   Median End-to-End Latency:      39.11 ms
+   Mean End-to-End Latency:        41.48 ms
+   Min Latency:                    33.08 ms
+   Max Latency:                    70.83 ms
+----------------------------------------------------------------------
+4. AUDIT ARTIFACTS
+   Grading Sheet Saved: D:\Projects\ai-support-copilot\backend\reports\generation_grading.csv
+======================================================================
+DISCLAIMER: Synthetic evaluation cases for prototype architecture validation.
+======================================================================

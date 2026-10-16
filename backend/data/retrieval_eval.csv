@@ -1,0 +1,25 @@
+query,target_doc_title,target_source_id,query_type
+database connection pool exhausted max_connections postgresql deadlock,KB-0001: Database Connection Pool and Deadlock Resolution Guide,KB-0001,keyword
+our backend workers cannot reach the relational database and queries are timing out,KB-0001: Database Connection Pool and Deadlock Resolution Guide,KB-0001,paraphrased
+deadlock detected between transaction threads pg_stat_activity,KB-0001: Database Connection Pool and Deadlock Resolution Guide,KB-0001,keyword
+too many open database clients causing queue latency spikes,KB-0001: Database Connection Pool and Deadlock Resolution Guide,KB-0001,paraphrased
+wireguard vpn handshake failure split tunneling dns lookup error,KB-0002: Corporate Network and VPN Connectivity Runbook,KB-0002,keyword
+remote employees unable to connect to internal staging servers through corporate tunnel,KB-0002: Corporate Network and VPN Connectivity Runbook,KB-0002,paraphrased
+gateway packet drop mtu size mismatch routing table,KB-0002: Corporate Network and VPN Connectivity Runbook,KB-0002,keyword
+office wifi disconnects intermittently when routing to internal subnets,KB-0002: Corporate Network and VPN Connectivity Runbook,KB-0002,paraphrased
+sso saml assertion clock skew expired signing certificate okta,KB-0003: Single Sign-On and Identity Access Triage Guide,KB-0003,keyword
+users getting authentication loop when logging into dashboard with corporate email,KB-0003: Single Sign-On and Identity Access Triage Guide,KB-0003,paraphrased
+mfa token synchronization push notification timed out,KB-0003: Single Sign-On and Identity Access Triage Guide,KB-0003,keyword
+two-factor verification code rejected repeatedly during engineer login,KB-0003: Single Sign-On and Identity Access Triage Guide,KB-0003,paraphrased
+http 500 internal server error unhandled null pointer exception trace,KB-0004: Web Application Runtime Errors and 500 Responses,KB-0004,keyword
+checkout service crashing with unhandled runtime fault on user submission,KB-0004: Web Application Runtime Errors and 500 Responses,KB-0004,paraphrased
+fastapi uvicorn worker crash traceback syntax error in controller,KB-0004: Web Application Runtime Errors and 500 Responses,KB-0004,keyword
+frontend showing generic server crash screen after submitting customer order,KB-0004: Web Application Runtime Errors and 500 Responses,KB-0004,paraphrased
+disk full no space left on device inode exhaustion /var/log,KB-0005: Linux Host Infrastructure and Storage Exhaustion,KB-0005,keyword
+production host filesystem is 100% full and services refuse to write temporary files,KB-0005: Linux Host Infrastructure and Storage Exhaustion,KB-0005,paraphrased
+systemd service failed oom-killer kernel panic dmesg,KB-0005: Linux Host Infrastructure and Storage Exhaustion,KB-0005,keyword
+background worker process was killed by the operating system kernel due to out of memory,KB-0005: Linux Host Infrastructure and Storage Exhaustion,KB-0005,paraphrased
+high cpu utilization 100% thread contention redis cache evictions,KB-0006: High CPU and Performance Degradation Diagnostics,KB-0006,keyword
+api response latency degraded from 50ms to 4000ms under moderate load,KB-0006: High CPU and Performance Degradation Diagnostics,KB-0006,paraphrased
+cache thrashing memory fragmentation garbage collection pause time,KB-0006: High CPU and Performance Degradation Diagnostics,KB-0006,keyword
+application throughput collapsed due to continuous cache misses and heavy cpu spikes,KB-0006: High CPU and Performance Degradation Diagnostics,KB-0006,paraphrased
