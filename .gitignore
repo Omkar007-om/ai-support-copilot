@@ -1,0 +1,39 @@
+# Virtual Environments
+.venv/
+venv/
+ENV/
+
+# Python Cache & Bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local Environment Variables & Secrets
+.env
+.env.local
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Trained Model Artifacts
+backend/models/active/*
+backend/models/candidates/*
+backend/models/archive/*
+!backend/models/active/.gitkeep
+!backend/models/candidates/.gitkeep
+!backend/models/archive/.gitkeep
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
