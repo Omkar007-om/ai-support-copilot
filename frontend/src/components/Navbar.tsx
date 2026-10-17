@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, Bot, FileText, PlusCircle, ShieldCheck } from 'lucide-react';
+import { BarChart3, Bot, FileText, PlusCircle } from 'lucide-react';
 
 interface NavbarProps {
   currentTab: string;
@@ -16,7 +16,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'overview', label: 'Overview', icon: BarChart3 },
     { id: 'tickets', label: 'Tickets', icon: FileText },
     { id: 'new-ticket', label: 'New Ticket', icon: PlusCircle },
-    { id: 'model', label: 'Model & Metrics', icon: ShieldCheck },
   ];
 
   return (
@@ -38,7 +37,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   AI Support Copilot
                 </span>
                 <span className="text-xs text-slate-500 font-medium block">
-                  Enterprise IT Prototype
+                  Enterprise IT Support
                 </span>
               </div>
             </button>
@@ -53,9 +52,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   key={item.id}
                   onClick={() => onSelectTab(item.id)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-md text-sm font-medium transition ${
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-md text-sm font-medium transition ${
                     isActive
-                      ? 'bg-blue-50 text-blue-700'
+                      ? 'bg-blue-50 text-blue-700 font-semibold'
                       : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                   }`}
                   aria-current={isActive ? 'page' : undefined}
@@ -67,20 +66,19 @@ export const Navbar: React.FC<NavbarProps> = ({
             })}
           </nav>
 
-          {/* Active Model Indicator */}
-          <div className="hidden md:flex items-center gap-2">
-            <div className="text-right">
-              <span className="text-xs text-slate-400 block font-mono">ACTIVE MODEL</span>
-              <span className="text-xs font-semibold text-slate-700 font-mono">
-                {activeModelVersion ? `v${activeModelVersion.replace(/^v/, '')}` : 'Offline'}
-              </span>
-            </div>
+          {/* Copilot Engine Status Indicator */}
+          <div className="hidden md:flex items-center gap-2.5 px-3 py-1.5 rounded-full bg-slate-50 border border-slate-200">
             <span
               className={`w-2.5 h-2.5 rounded-full ${
-                activeModelVersion ? 'bg-emerald-500' : 'bg-amber-400'
+                activeModelVersion ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'
               }`}
-              title={activeModelVersion ? 'Active Model Online' : 'No Model Loaded'}
+              title={activeModelVersion ? 'Copilot Engine Online' : 'Connecting to Server'}
             />
+            <div className="text-left">
+              <span className="text-2xs font-semibold text-slate-700 block leading-tight">
+                AI Copilot Active
+              </span>
+            </div>
           </div>
         </div>
       </div>

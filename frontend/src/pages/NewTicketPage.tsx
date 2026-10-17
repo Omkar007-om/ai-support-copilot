@@ -8,7 +8,7 @@ interface NewTicketPageProps {
   onTicketCreated: (id: number) => void;
 }
 
-interface SyntheticTemplate {
+interface IncidentTemplate {
   label: string;
   category: string;
   title: string;
@@ -16,7 +16,7 @@ interface SyntheticTemplate {
   errorMessage?: string;
 }
 
-const SYNTHETIC_TEMPLATES: SyntheticTemplate[] = [
+const COMMON_INCIDENT_TEMPLATES: IncidentTemplate[] = [
   {
     label: 'Database Connection Pool Exhausted',
     category: 'Database',
@@ -77,7 +77,7 @@ export const NewTicketPage: React.FC<NewTicketPageProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const applyTemplate = (tpl: SyntheticTemplate) => {
+  const applyTemplate = (tpl: IncidentTemplate) => {
     setTitle(tpl.title);
     setDescription(tpl.description);
     setErrorMessage(tpl.errorMessage || '');
@@ -142,27 +142,27 @@ export const NewTicketPage: React.FC<NewTicketPageProps> = ({
         <div>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Create Support Ticket</h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Submit a support case to trigger immediate ML classification, semantic search, and grounded AI assistance.
+            Log an incident to trigger automated AI classification, runbook retrieval, and recommended troubleshooting steps.
           </p>
         </div>
       </div>
 
-      {/* Synthetic Template Selector */}
-      <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-5 space-y-3">
-        <div className="flex items-center gap-2 text-blue-900 font-semibold text-sm">
+      {/* Incident Template Quick-Fill */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-3">
+        <div className="flex items-center gap-2 text-slate-900 font-semibold text-sm">
           <Sparkles className="w-4 h-4 text-blue-600" />
-          <span>Quick Synthetic Scenarios (Recommended for Demo)</span>
+          <span>Common Technical Incident Templates</span>
         </div>
-        <p className="text-xs text-blue-800">
-          Click any pre-crafted synthetic incident scenario to populate realistic field data without manual typing:
+        <p className="text-xs text-slate-600">
+          Quickly pre-fill fields for standard recurring incidents, or type custom issue details directly below:
         </p>
         <div className="flex flex-wrap gap-2 pt-1">
-          {SYNTHETIC_TEMPLATES.map((tpl) => (
+          {COMMON_INCIDENT_TEMPLATES.map((tpl) => (
             <button
               key={tpl.label}
               type="button"
               onClick={() => applyTemplate(tpl)}
-              className="text-xs font-medium bg-white hover:bg-blue-100 text-blue-800 border border-blue-200 px-3 py-1.5 rounded-md transition shadow-2xs hover:border-blue-300"
+              className="text-xs font-medium bg-white hover:bg-blue-50 text-slate-700 hover:text-blue-700 border border-slate-200 px-3 py-1.5 rounded-md transition shadow-2xs hover:border-blue-300"
             >
               {tpl.label}
             </button>

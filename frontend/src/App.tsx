@@ -4,11 +4,10 @@ import { OverviewPage } from './pages/OverviewPage';
 import { TicketsPage } from './pages/TicketsPage';
 import { NewTicketPage } from './pages/NewTicketPage';
 import { TicketDetailPage } from './pages/TicketDetailPage';
-import { ModelPage } from './pages/ModelPage';
 import { api } from './api/client';
 
 export const App: React.FC = () => {
-  const [currentTab, setCurrentTab] = useState<'overview' | 'tickets' | 'new-ticket' | 'ticket-detail' | 'model'>('overview');
+  const [currentTab, setCurrentTab] = useState<'overview' | 'tickets' | 'new-ticket' | 'ticket-detail'>('overview');
   const [selectedTicketId, setSelectedTicketId] = useState<number | null>(null);
   const [activeModelVersion, setActiveModelVersion] = useState<string | null>(null);
 
@@ -32,9 +31,6 @@ export const App: React.FC = () => {
           break;
         case 'new-ticket':
           setCurrentTab('new-ticket');
-          break;
-        case 'model':
-          setCurrentTab('model');
           break;
         case 'overview':
         default:
@@ -84,13 +80,6 @@ export const App: React.FC = () => {
       return;
     }
 
-    if (tab === 'model') {
-      setCurrentTab('model');
-      window.location.hash = 'model';
-      window.scrollTo(0, 0);
-      return;
-    }
-
     setCurrentTab('overview');
     window.location.hash = 'overview';
     window.scrollTo(0, 0);
@@ -131,15 +120,13 @@ export const App: React.FC = () => {
             onBack={() => navigateTo('tickets')}
           />
         )}
-
-        {currentTab === 'model' && <ModelPage />}
       </main>
 
-      {/* Footer */}
-      <footer className="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+      {/* Enterprise Footer */}
+      <footer className="bg-white border-t border-slate-200 py-5 text-center text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <span>AI Support Copilot &bull; Independent Engineering Prototype</span>
-          <span className="font-mono text-2xs">All data synthetic &bull; Non-production</span>
+          <span className="font-medium text-slate-700">AI Support Copilot &bull; Internal IT Operations</span>
+          <span className="text-2xs text-slate-400">Enterprise Incident Management &bull; Support Console</span>
         </div>
       </footer>
     </div>

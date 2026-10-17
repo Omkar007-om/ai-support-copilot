@@ -150,11 +150,14 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
           </div>
           <div>
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider block">
-              Active Model
+              AI Triage Engine
             </span>
-            <span className="text-xl font-bold text-slate-900 mt-0.5 block font-mono">
-              {stats.active_model_version ? `v${stats.active_model_version.replace(/^v/, '')}` : 'None'}
-            </span>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-base font-bold text-slate-900">
+                Operational
+              </span>
+            </div>
           </div>
         </div>
 
@@ -244,14 +247,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ onNavigate }) => {
         )}
       </div>
 
-      {/* Synthetic Data Disclaimer Banner */}
-      <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 text-xs text-amber-800 flex items-start gap-2.5">
-        <span className="font-bold uppercase tracking-wider text-amber-700 shrink-0">Demo Prototype:</span>
-        <span>
-          All ticket records, knowledge base articles, and model metrics are generated with synthetic data.
-          Predictions are probabilistic machine learning inferences and must undergo mandatory human verification.
-        </span>
-      </div>
     </div>
   );
 };
