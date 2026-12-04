@@ -10,6 +10,18 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.dirname(os.path.dir
 load_dotenv()
 
 
+def _parse_cors_origins() -> List[str]:
+    """Parse CORS_ORIGINS env var or return local development defaults."""
+    raw = os.getenv("CORS_ORIGINS", "").strip()
+    if raw:
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+    ]
+
+
 class Settings(BaseModel):
     """Central configuration loaded from environment variables and .env file."""
 
@@ -23,12 +35,8 @@ class Settings(BaseModel):
     # Database connection URL (defaults to local SQLite database in backend/data/)
     DATABASE_URL: str = Field(default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./data/copilot.db"))
 
-    # CORS origins permitted to query API
-    CORS_ORIGINS: List[str] = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:3000",
-    ]
+    # CORS origins permitted to query API (override with comma-separated CORS_ORIGINS env var)
+    CORS_ORIGINS: List[str] = Field(default_factory=_parse_cors_origins)
 
     # LLM Settings (Phase 5)
     LLM_PROVIDER: str = Field(default_factory=lambda: os.getenv("LLM_PROVIDER", "none"))

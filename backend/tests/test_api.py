@@ -272,3 +272,28 @@ def test_get_model_endpoint(client):
         assert "SYNTHETIC data" in data["metrics"]["disclaimer"]
 
 
+def test_unknown_api_route_returns_404(client):
+    """Verify unknown /api/* paths return 404 rather than falling back to SPA index.html."""
+    resp = client.get("/api/does-not-exist")
+    assert resp.status_code == 404
+
+
+def test_spa_root_served_when_built(client):
+    """Verify SPA index.html is served at / when frontend/dist/index.html is present."""
+    from app.main import _INDEX_HTML
+
+    if _INDEX_HTML.is_file():
+        resp = client.get("/")
+        assert resp.status_code == 200
+        assert "text/html" in resp.headers.get("content-type", "")
+
+
+def test_parse_cors_origins_env(monkeypatch):
+    """Verify CORS_ORIGINS environment variable parsing."""
+    from app.core.config import _parse_cors_origins
+
+    monkeypatch.setenv("CORS_ORIGINS", "https://example.com, https://app.example.com")
+    assert _parse_cors_origins() == ["https://example.com", "https://app.example.com"]
+
+
+

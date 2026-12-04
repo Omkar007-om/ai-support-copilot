@@ -1,0 +1,17 @@
+.git
+.venv
+venv
+ENV
+.env
+.env.local
+**/__pycache__
+**/.pytest_cache
+frontend/node_modules
+frontend/dist
+backend/data/*.db
+backend/models/active/*
+!backend/models/active/.gitkeep
+backend/models/archive/*
+!backend/models/archive/.gitkeep
+backend/models/candidates/*
+!backend/models/candidates/.gitkeep
