@@ -47,21 +47,39 @@ def _resolve_frontend_dist() -> Path:
     env_dir = os.getenv("FRONTEND_DIST_DIR")
     if env_dir:
         return Path(env_dir).resolve()
-    return (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
+
+    repo_root = Path(__file__).resolve().parents[2]
+    frontend_dist = (repo_root / "frontend" / "dist").resolve()
+    if (frontend_dist / "index.html").is_file():
+        return frontend_dist
+
+    return (repo_root / "backend" / "static_dist").resolve()
 
 
 _FRONTEND_DIST = _resolve_frontend_dist()
 _INDEX_HTML = _FRONTEND_DIST / "index.html"
+_spa_mounted = False
 
-if _INDEX_HTML.is_file():
-    _ASSETS_DIR = _FRONTEND_DIST / "assets"
-    if _ASSETS_DIR.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(_ASSETS_DIR)), name="frontend-assets")
 
-    @app.get("/{full_path:path}", include_in_schema=False)
+def mount_spa_routes(target_app: FastAPI) -> None:
+    """Mount compiled React assets and SPA fallback routes on target_app."""
+    global _spa_mounted
+    if _spa_mounted or not _INDEX_HTML.is_file():
+        return
+
+    assets_dir = _FRONTEND_DIST / "assets"
+    if assets_dir.is_dir():
+        target_app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+    @target_app.get("/{full_path:path}", include_in_schema=False)
     def serve_spa(full_path: str):
         """Serve static frontend assets or fall back to index.html for client-side routing."""
-        if full_path == "api" or full_path.startswith("api/"):
+        if (
+            full_path == "api"
+            or full_path.startswith("api/")
+            or full_path == "gradio"
+            or full_path.startswith("gradio/")
+        ):
             raise HTTPException(status_code=404, detail="Not Found")
 
         if full_path:
@@ -70,6 +88,12 @@ if _INDEX_HTML.is_file():
                 return FileResponse(str(candidate))
 
         return FileResponse(str(_INDEX_HTML))
+
+    _spa_mounted = True
+
+
+if os.getenv("DEFER_SPA_MOUNT") != "1":
+    mount_spa_routes(app)
 
 
 if __name__ == "__main__":
